@@ -359,6 +359,7 @@ export class KyselyAdapter<
           return undefined
         }
       },
+      isFilter: (key) => key in (options.filters ?? {}),
     })
   }
 

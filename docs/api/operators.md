@@ -222,6 +222,14 @@ Because the whole object is negated as a unit, a **multi-key** condition negates
 the conjunction — `$not: { age: 20, name: "b" }` is `NOT (age = 20 AND name = "b")`,
 not a per-property inversion. An empty `$not: {}` is a no-op.
 
+On a field, `$not` negates that field's condition, and combines with its other
+operators:
+
+```ts
+// (age > 15) IS NOT TRUE, the same as $not: { age: { $gt: 15 } }
+await app.service("users").find({ query: { age: { $not: { $gt: 15 } } } });
+```
+
 ## Querying JSON Columns
 
 Once a column is [declared as `json` or `jsonb`](./service#declaring-column-types),

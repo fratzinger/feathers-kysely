@@ -77,6 +77,8 @@ export type RelationQueryContext = {
    * unresolvable hop is reported as a `BadRequest`, never silently dropped.
    */
   lookupService: (name: string) => RelatedService | undefined
+  /** Whether the service registered the `$` key as a filter: no condition. */
+  isFilter?: ((key: string) => boolean) | undefined
 }
 
 type HandleQueryOptions = {
@@ -468,7 +470,12 @@ export class RelationQuery {
     const childInput =
       rest.length > 0 ? { [rest.join('.')]: filterQuery } : filterQuery
 
-    if (!_.isObject(childInput) || Array.isArray(childInput)) return
+    if (!_.isObject(childInput)) {
+      throw new BadRequest(
+        `Invalid query: '${operator}' on '${relationKey}' needs a condition`,
+        { [relationKey]: { [operator]: filterQuery } },
+      )
+    }
 
     const childQuery = this.flattenRelationQuery(
       childInput as Query,
@@ -605,7 +612,12 @@ export class RelationQuery {
         return this.buildHasManyExists(innerEb, target, queryProperty, '$some')
       }
 
-      if (!_.isObject(queryProperty) || Array.isArray(queryProperty)) return
+      if (!_.isObject(queryProperty)) {
+        throw new BadRequest(
+          `Invalid query: '${target.relationKey}' needs a condition`,
+          { [queryKey]: queryProperty },
+        )
+      }
 
       const results: Expression<any>[] = []
       const regularFilters: Record<string, any> = {}
@@ -676,20 +688,46 @@ export class RelationQuery {
       this.ctx.dialectType,
     )
 
-    return this.buildPropertyExpression(eb, column, queryProperty)
+    return this.buildPropertyExpression(eb, queryKey, column, queryProperty)
   }
 
   private buildPropertyExpression(
     eb: ExpressionBuilder<any, any>,
+    queryKey: string,
     column: any,
     queryProperty: any,
     propertyType?: string,
-  ) {
-    if (_.isObject(queryProperty)) {
+  ): any {
+    // Without a `$` key an object is a value (a Date, a JSON document).
+    if (
+      _.isObject(queryProperty) &&
+      Object.keys(queryProperty).some((key) => key.startsWith('$'))
+    ) {
       const qs: any[] = []
       // loop through OPERATORS and apply them
       for (const operator in queryProperty) {
         const value = (queryProperty as Record<string, any>)[operator]
+
+        if (operator === '$not') {
+          if (value === undefined) {
+            throw new BadRequest(`Invalid query: '$not' needs a condition`, {
+              [queryKey]: queryProperty,
+            })
+          }
+
+          // `{}` is a condition without an operator here, not a value
+          const condition = this.isEmptyConditionObject(value)
+            ? undefined
+            : this.buildPropertyExpression(
+                eb,
+                queryKey,
+                column,
+                value,
+                propertyType,
+              )
+          if (condition) qs.push(buildNot(condition))
+          continue
+        }
 
         // `age != 25` is UNKNOWN for a NULL row, yet a NULL is not 25 — so a
         // negated operator gets the NULL rows ORed back in (see
@@ -754,31 +792,21 @@ export class RelationQuery {
         }
 
         const op = getOperator(operator, value, this.ctx.dialectType)
-        if (!op) continue
+        if (!op) {
+          // Dropping it would widen the result set, as with an unresolvable path.
+          throw new BadRequest(
+            `Invalid query: '${operator}' does not apply to the column '${queryKey}'`,
+            { [queryKey]: queryProperty },
+          )
+        }
 
         push(
           eb(column, op, transformOperatorValue(operator, value, propertyType)),
         )
       }
 
-      if (qs.length) {
-        return eb.and(qs)
-      }
-
-      // An operator-only object that produced no condition is unresolvable —
-      // e.g. a collection operator (`{ $some: ... }`) on a key that is not a
-      // hasMany relation, or a property-level `$not`. Falling through to the
-      // equality branch would compare the column against the raw object and
-      // emit invalid SQL, so drop the condition instead.
-      const operatorKeys = Object.keys(queryProperty as Record<string, any>)
-      if (
-        operatorKeys.length > 0 &&
-        operatorKeys.every((key) => key.startsWith('$'))
-      ) {
-        return
-      }
-
-      // no operators matched - fall through to simple equality check
+      // Only an empty `$not` leaves nothing, and is a no-op.
+      return qs.length ? eb.and(qs) : undefined
     }
 
     const op = getOperator('$eq', queryProperty, this.ctx.dialectType)
@@ -817,6 +845,12 @@ export class RelationQuery {
       // Operator-agnostic and correct for multi-key conditions, unlike a
       // per-property inversion. `buildNot` keeps the rows the condition is
       // UNKNOWN for (a NULL age under `$gt`), which a bare NOT would drop.
+      if (!_.isObject(queryProperty)) {
+        throw new BadRequest(`Invalid query: '$not' needs a condition`, {
+          $not: queryProperty,
+        })
+      }
+
       const result = this.handleQuery(eb, queryProperty, options)
       return result?.length ? buildNot(eb.and(result)) : undefined
     }
@@ -840,7 +874,7 @@ export class RelationQuery {
       ? coerceTemporalQueryProperty(queryProperty, kind)
       : queryProperty
 
-    return this.buildPropertyExpression(eb, col, property, dbType)
+    return this.buildPropertyExpression(eb, queryKey, col, property, dbType)
   }
 
   /**
@@ -1080,22 +1114,23 @@ export class RelationQuery {
     queryProperty: any,
     options?: HandleQueryOptions,
   ) {
-    // ignore filters - just for safety
-    if (FILTERS.has(queryKey)) {
-      return undefined
-    }
-
     // A `$`-prefixed key is an operator, never a column. `$and`/`$or`/`$not`
-    // are handled in handleQueryPropertyNormal; anything else reaching here is
-    // unresolvable — e.g. a collection operator on a belongsTo relation, which
-    // would otherwise be qualified into a column ref like `"user"."$some"`.
+    // are handled in handleQueryPropertyNormal.
     if (
       queryKey.startsWith('$') &&
       queryKey !== '$and' &&
       queryKey !== '$or' &&
       queryKey !== '$not'
     ) {
-      return undefined
+      // ignore filters - just for safety
+      if (FILTERS.has(queryKey) || this.ctx.isFilter?.(queryKey)) {
+        return undefined
+      }
+
+      throw new BadRequest(
+        `Invalid query: '${queryKey}' only applies to a field`,
+        { [queryKey]: queryProperty },
+      )
     }
 
     const scope = options?.scope

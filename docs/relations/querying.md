@@ -148,6 +148,7 @@ A filter that cannot be resolved is rejected with a `BadRequest` instead of bein
 
 - a collection operator (`$some` / `$none` / `$every`) on a belongsTo relation, on a plain column, or on an unknown key
 - a path that starts at a declared relation but breaks further along — `'user.bogus.name'`, or a hop whose target service is missing, is not a `KyselyService`, or is unreachable because `app.setup()` never ran
+- an operator without a condition (`{ todos: { $some: undefined } }`, `{ age: { $not: undefined } }`), and one that doesn't apply where it stands
 - a dot path inside `$some` / `$none` / `$every` that is neither a relation of the related service nor one of its own columns
 
 Two cases stay quiet, because the adapter cannot prove they are wrong:
