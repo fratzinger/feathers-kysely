@@ -143,6 +143,11 @@ describe('RelationQuery', () => {
       { $some: undefined },
       { $none: undefined },
       { $every: undefined },
+      // no keys, but no empty condition either
+      new Date(),
+      { $some: new Date() },
+      { $none: new Date() },
+      { $every: new Date() },
     ]) {
       assert.throws(
         () => compileWhere({ 'assignment.categories': condition }),

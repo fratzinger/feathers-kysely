@@ -6,7 +6,6 @@ import type {
   Params,
   Query,
 } from '@feathersjs/feathers'
-import { _ } from '@feathersjs/commons'
 import type {
   PaginationOptions,
   AdapterQuery,
@@ -1358,7 +1357,8 @@ export class KyselyAdapter<
     const noReturn = this.wantsNoReturn(params)
 
     const data = this.convertValues(_data)
-    const setData = _.omit(data, idField)
+    const setData = { ...(data as Record<string, any>) }
+    delete setData[idField]
 
     if (Object.keys(setData).length === 0) {
       if (noReturn) {
@@ -1437,7 +1437,8 @@ export class KyselyAdapter<
       )
     }
 
-    const data = _.omit(_data, this.id)
+    const data = { ...(_data as Record<string, any>) }
+    delete data[this.id]
 
     // Replacing a record nulls out every column absent from `data`, so we need
     // the full set of column names. When `properties` is configured (the same

@@ -1,6 +1,6 @@
-import { _ } from '@feathersjs/commons'
 import { BadRequest } from '@feathersjs/errors'
 import type { Query } from '@feathersjs/feathers'
+import { isEmptyObject, isPlainObject } from 'feathers-utils/helpers'
 import { expressionBuilder, sql } from 'kysely'
 import type { Expression, ExpressionBuilder, SelectQueryBuilder } from 'kysely'
 
@@ -210,7 +210,7 @@ export class RelationQuery {
 
   /** Collection operator keys present on a query property, if it is an object. */
   private collectionOperatorsIn(value: any): string[] {
-    if (!_.isObject(value) || Array.isArray(value)) return []
+    if (!isPlainObject(value)) return []
     return Object.keys(value).filter((key) =>
       COLLECTION_OPERATORS.includes(
         key as (typeof COLLECTION_OPERATORS)[number],
@@ -218,26 +218,13 @@ export class RelationQuery {
     )
   }
 
-  /**
-   * An empty condition object is a no-op, like `$not: {}` — never an error. A
-   * Date has no keys either, but is a value.
-   */
-  private isEmptyConditionObject(value: any): boolean {
-    return (
-      Object.prototype.toString.call(value) === '[object Object]' &&
-      Object.keys(value).length === 0
-    )
-  }
-
   private isPlainRelationObject(value: any): boolean {
-    if (!value || typeof value !== 'object' || Array.isArray(value))
-      return false
-    const keys = Object.keys(value)
-    if (keys.length === 0) return false
     // Operator-only map (e.g. { $gt: 5 }) or collection operators ({ $some: ... })
     // should be treated as a leaf, not traversed further.
-    if (keys.every((k) => k.startsWith('$'))) return false
-    return true
+    return (
+      isPlainObject(value) &&
+      Object.keys(value).some((key) => !key.startsWith('$'))
+    )
   }
 
   private flattenRelationQuery(
@@ -472,7 +459,7 @@ export class RelationQuery {
     const childInput =
       rest.length > 0 ? { [rest.join('.')]: filterQuery } : filterQuery
 
-    if (!_.isObject(childInput)) {
+    if (!isPlainObject(childInput)) {
       throw new BadRequest(
         `Invalid query: '${operator}' on '${relationKey}' needs a condition`,
         { [relationKey]: { [operator]: filterQuery } },
@@ -575,10 +562,7 @@ export class RelationQuery {
       // broken chain (typo, missing `app.setup()`, non-Kysely service). Keys
       // that do not start at a relation are left to the caller — they may be a
       // plain column or an already-qualified ref.
-      if (
-        scope.relations[parts[0]] &&
-        !this.isEmptyConditionObject(queryProperty)
-      ) {
+      if (scope.relations[parts[0]] && !isEmptyObject(queryProperty)) {
         throw new BadRequest(
           `Invalid query: '${queryKey}' does not resolve to a column through the relations of '${scope.alias}'`,
           { [queryKey]: queryProperty },
@@ -614,7 +598,7 @@ export class RelationQuery {
         return this.buildHasManyExists(innerEb, target, queryProperty, '$some')
       }
 
-      if (!_.isObject(queryProperty)) {
+      if (!isPlainObject(queryProperty)) {
         throw new BadRequest(
           `Invalid query: '${target.relationKey}' needs a condition`,
           { [queryKey]: queryProperty },
@@ -702,7 +686,7 @@ export class RelationQuery {
   ): any {
     // Without a `$` key an object is a value (a Date, a JSON document).
     if (
-      _.isObject(queryProperty) &&
+      isPlainObject(queryProperty) &&
       Object.keys(queryProperty).some((key) => key.startsWith('$'))
     ) {
       const qs: any[] = []
@@ -718,7 +702,7 @@ export class RelationQuery {
           }
 
           // `{}` is a condition without an operator here, not a value
-          const condition = this.isEmptyConditionObject(value)
+          const condition = isEmptyObject(value)
             ? undefined
             : this.buildPropertyExpression(
                 eb,
@@ -847,7 +831,7 @@ export class RelationQuery {
       // Operator-agnostic and correct for multi-key conditions, unlike a
       // per-property inversion. `buildNot` keeps the rows the condition is
       // UNKNOWN for (a NULL age under `$gt`), which a bare NOT would drop.
-      if (!_.isObject(queryProperty)) {
+      if (!isPlainObject(queryProperty)) {
         throw new BadRequest(`Invalid query: '$not' needs a condition`, {
           $not: queryProperty,
         })
@@ -1168,7 +1152,7 @@ export class RelationQuery {
     if (queryKey.includes('.')) {
       const parts = queryKey.split('.')
       if (parts.length > 2) {
-        if (this.isEmptyConditionObject(queryProperty)) return undefined
+        if (isEmptyObject(queryProperty)) return undefined
 
         throw new BadRequest(
           `Invalid query: '${queryKey}' does not resolve to a column or relation of '${scope?.alias ?? this.ctx.tableName}'`,

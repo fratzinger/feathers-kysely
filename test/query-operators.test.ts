@@ -279,6 +279,8 @@ describe('query operators (cross-dialect)', () => {
     const queries: Record<string, any>[] = [
       { $and: [{ $not: undefined }] },
       { $not: [{ age: 10 }] },
+      { $not: new Date() },
+      { $and: [{ $not: new Date() }] },
       { age: { $not: undefined } },
       { age: { $some: { a: 1 } } },
       { age: { $and: [{ $gt: 5 }] } },

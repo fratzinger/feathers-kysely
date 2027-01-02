@@ -1,5 +1,5 @@
-import { _ } from '@feathersjs/commons'
 import { BadRequest } from '@feathersjs/errors'
+import { isPlainObject } from 'feathers-utils/helpers'
 import type { ExpressionBuilder } from 'kysely'
 import type { DialectType } from '../declarations.js'
 import { buildArrayUpdate } from './build-array-update.js'
@@ -94,7 +94,7 @@ export function applyUpdateOperators<D extends Record<string, any>>(
     }
 
     const values = data[op]
-    if (!_.isObject(values) || Array.isArray(values)) {
+    if (!isPlainObject(values)) {
       throw new BadRequest(`The value for '${op}' must be an object`)
     }
 
@@ -236,6 +236,9 @@ if (import.meta.vitest) {
         "The value for '$inc' must be an object",
       )
       expect(() => applyUpdateOperators({ $inc: [1, 2] as any })).toThrow(
+        'must be an object',
+      )
+      expect(() => applyUpdateOperators({ $inc: new Date() as any })).toThrow(
         'must be an object',
       )
     })
