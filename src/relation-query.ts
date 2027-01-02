@@ -218,11 +218,13 @@ export class RelationQuery {
     )
   }
 
-  /** An empty condition object is a no-op, like `$not: {}` — never an error. */
+  /**
+   * An empty condition object is a no-op, like `$not: {}` — never an error. A
+   * Date has no keys either, but is a value.
+   */
   private isEmptyConditionObject(value: any): boolean {
     return (
-      _.isObject(value) &&
-      !Array.isArray(value) &&
+      Object.prototype.toString.call(value) === '[object Object]' &&
       Object.keys(value).length === 0
     )
   }

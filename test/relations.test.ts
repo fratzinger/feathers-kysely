@@ -850,6 +850,7 @@ describe('relations', () => {
     // result set to every row.
     for (const query of [
       { 'bogus.deeper.name': 'Alice' },
+      { 'bogus.deeper.at': new Date() },
       { reports: { $some: { 'bogus.deeper.name': 'Alice' } } },
     ]) {
       await assert.rejects(
