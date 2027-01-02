@@ -1357,8 +1357,7 @@ export class KyselyAdapter<
     const noReturn = this.wantsNoReturn(params)
 
     const data = this.convertValues(_data)
-    const setData = { ...(data as Record<string, any>) }
-    delete setData[idField]
+    const { [idField]: _id, ...setData } = (data ?? {}) as Record<string, any>
 
     if (Object.keys(setData).length === 0) {
       if (noReturn) {
@@ -1437,8 +1436,7 @@ export class KyselyAdapter<
       )
     }
 
-    const data = { ...(_data as Record<string, any>) }
-    delete data[this.id]
+    const { [this.id]: _id, ...data } = (_data ?? {}) as Record<string, any>
 
     // Replacing a record nulls out every column absent from `data`, so we need
     // the full set of column names. When `properties` is configured (the same

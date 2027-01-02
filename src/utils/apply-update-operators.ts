@@ -85,8 +85,7 @@ export function applyUpdateOperators<D extends Record<string, any>>(
   data: D,
   options: ApplyUpdateOperatorsOptions = {},
 ): D {
-  let result = data
-  let copied = false
+  let result: Record<string, any> = data
 
   for (const op of UPDATE_OPERATOR_KEYS) {
     if (!(op in data)) {
@@ -98,10 +97,8 @@ export function applyUpdateOperators<D extends Record<string, any>>(
       throw new BadRequest(`The value for '${op}' must be an object`)
     }
 
-    if (!copied) {
-      result = { ...data }
-      copied = true
-    }
+    const { [op]: _op, ...rest } = result
+    result = rest
 
     for (const key of Object.keys(values)) {
       const value = (values as Record<string, unknown>)[key]
@@ -112,7 +109,7 @@ export function applyUpdateOperators<D extends Record<string, any>>(
             `The value for '${op}.${key}' must not be undefined`,
           )
         }
-        ;(result as Record<string, any>)[key] = () =>
+        result[key] = () =>
           buildArrayUpdate({
             key,
             operator: op,
@@ -130,13 +127,11 @@ export function applyUpdateOperators<D extends Record<string, any>>(
       }
 
       const build = NUMERIC_BUILDERS[op]
-      ;(result as Record<string, any>)[key] = (eb: Eb) => build(eb, key, value)
+      result[key] = (eb: Eb) => build(eb, key, value)
     }
-
-    delete (result as Record<string, any>)[op]
   }
 
-  return result
+  return result as D
 }
 
 if (import.meta.vitest) {
@@ -224,6 +219,13 @@ if (import.meta.vitest) {
       expect(result.name).toBe('x')
       expect('$inc' in result).toBe(false)
       expect(typeof result.age).toBe('function')
+    })
+
+    it('applies several operators at once and leaves the input untouched', () => {
+      const data = { name: 'x', $inc: { age: 1 }, $mul: { price: 2 } }
+      const result = applyUpdateOperators(data) as Record<string, any>
+      expect(Object.keys(result)).toEqual(['name', 'age', 'price'])
+      expect(data).toEqual({ name: 'x', $inc: { age: 1 }, $mul: { price: 2 } })
     })
 
     it('returns the same reference when no operator is present', () => {

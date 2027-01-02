@@ -279,6 +279,16 @@ describe('query edge cases', () => {
       assert.deepStrictEqual(result, created)
     })
 
+    it('patch(id, undefined) returns the unchanged record', async () => {
+      const created = await app
+        .service('users')
+        .create({ name: 'Alice', age: 30 })
+      const result = await app
+        .service('users')
+        .patch(created.id, undefined as any)
+      assert.deepStrictEqual(result, created)
+    })
+
     it('patch(id, { [idField]: X }) returns the unchanged record', async () => {
       const created = await app
         .service('users')
