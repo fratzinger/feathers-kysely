@@ -201,6 +201,117 @@ describe('query operators (cross-dialect)', () => {
       })
       expect(result.map((u) => u.name)).toEqual(['a', 'b'])
     })
+
+    describe('on a field', () => {
+      const names = async (query: Record<string, any>) =>
+        (
+          await app.service('users').find({
+            query: { ...query, $sort: { name: 1 } },
+            paginate: false,
+          })
+        ).map((u) => u.name)
+
+      beforeEach(() =>
+        app.service('users').create([
+          { name: 'a', age: 10 },
+          { name: 'b', age: 20 },
+          { name: 'c', age: null },
+        ]),
+      )
+
+      it('matches the rows its condition does not, NULL rows included', async () => {
+        const conditions = [
+          20,
+          null,
+          { $gt: 15 },
+          { $ne: 20 },
+          { $in: [null, 10] },
+          { $between: [15, 25] },
+          { $gte: 10, $lt: 20 },
+          { $not: 20 },
+        ]
+
+        for (const condition of conditions) {
+          const matching = await names({ age: condition })
+          const rest = await names({ age: { $not: condition } })
+          expect(
+            [...matching, ...rest].sort(),
+            JSON.stringify(condition),
+          ).toEqual(['a', 'b', 'c'])
+          expect(rest).toEqual(await names({ $not: { age: condition } }))
+        }
+      })
+
+      it('applies next to the other operators of the field', async () => {
+        expect(await names({ age: { $ne: 10, $not: { $gt: 15 } } })).toEqual([
+          'c',
+        ])
+      })
+
+      it('with an empty condition is a no-op', async () => {
+        expect(await names({ age: { $not: {} } })).toEqual(['a', 'b', 'c'])
+        expect(await names({ age: { $not: { $not: {} } } })).toEqual([
+          'a',
+          'b',
+          'c',
+        ])
+      })
+
+      it('narrows a multi patch and remove', async () => {
+        const patched = await app
+          .service('users')
+          .patch(null, { nick: 'x' }, { query: { name: { $not: 'a' } } })
+        expect(patched.map((u) => u.name).sort()).toEqual(['b', 'c'])
+
+        const removed = await app
+          .service('users')
+          .remove(null, { query: { name: { $not: 'a' } } })
+        expect(removed.map((u) => u.name).sort()).toEqual(['b', 'c'])
+        expect(await names({})).toEqual(['a'])
+      })
+    })
+  })
+
+  // A condition nothing can be made of would match every row if it was dropped.
+  it('rejects a condition it can not apply, and removes nothing', async () => {
+    await app.service('users').create([{ name: 'a', age: 10 }])
+
+    const queries: Record<string, any>[] = [
+      { $and: [{ $not: undefined }] },
+      { $not: [{ age: 10 }] },
+      { $not: new Date() },
+      { $and: [{ $not: new Date() }] },
+      { age: { $not: undefined } },
+      { age: { $some: { a: 1 } } },
+      { age: { $and: [{ $gt: 5 }] } },
+      { age: { $gt: 5, lt: 8 } },
+      { $and: [{ $some: { age: 10 } }] },
+    ]
+
+    for (const query of queries) {
+      await expect(
+        app.service('users').remove(null, { query }),
+        JSON.stringify(query),
+      ).rejects.toMatchObject({ name: 'BadRequest' })
+    }
+    expect(await app.service('users').find({ paginate: false })).toHaveLength(1)
+  })
+
+  it('leaves a filter the service registered to the service', async () => {
+    const service = new KyselyService<User>({
+      Model: db,
+      name: 'users',
+      properties: { id: true, name: true, age: true, nick: true },
+      filters: { $custom: (value: any) => value },
+    })
+    await app.service('users').create([{ name: 'a', age: 10 }])
+
+    expect(
+      await service.find({
+        query: { $custom: true, name: 'a' } as any,
+        paginate: false,
+      }),
+    ).toHaveLength(1)
   })
 
   it('$startsWith / $endsWith', async () => {

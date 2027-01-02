@@ -784,6 +784,93 @@ describe('upsert', () => {
       )
     })
 
+    describe('items that set different fields', () => {
+      const merge = {
+        kysely: { onConflictFields: ['sku'], onConflictAction: 'merge' },
+      } as any
+
+      beforeEach(() =>
+        app.service('products').create([
+          { sku: 'A', name: 'a', price: 1, stock: 5, description: 'old a' },
+          { sku: 'B', name: 'b', price: 1, stock: 5, description: 'old b' },
+        ]),
+      )
+
+      const stored = async () =>
+        (
+          await app
+            .service('products')
+            .find({ query: { $sort: { sku: 1 } }, paginate: false })
+        ).map(({ name, stock, description }) => [name, stock, description])
+
+      it('rejects a merge that would lose or overwrite a value', async () => {
+        const a = { sku: 'A', name: 'new', price: 1 }
+        const b = { sku: 'B', name: 'new', price: 1, description: 'new' }
+
+        // `description` was lost the one way, set to NULL for A the other
+        for (const [items, fields] of [
+          [[a, b], ['description']],
+          [[b, a], ['description']],
+          [[a, { ...a, sku: 'B' }, { ...b, sku: 'C' }], ['description']],
+        ] as const) {
+          await expect(
+            app.service('products').create([...items], merge),
+          ).rejects.toMatchObject({
+            name: 'BadRequest',
+            data: { items: [0, items.length - 1], fields },
+          })
+        }
+        expect(await stored()).toEqual([
+          ['a', 5, 'old a'],
+          ['b', 5, 'old b'],
+        ])
+      })
+
+      it('merges them by the fields the call names or leaves out', async () => {
+        const items = () => [
+          { sku: 'A', name: 'new a', price: 1 },
+          { sku: 'B', name: 'new b', price: 1, description: 'new' },
+        ]
+
+        await app.service('products').create(items(), {
+          kysely: { ...merge.kysely, onConflictMergeFields: ['name'] },
+        } as any)
+        expect(await stored()).toEqual([
+          ['new a', 5, 'old a'],
+          ['new b', 5, 'old b'],
+        ])
+
+        await app.service('products').create(items(), {
+          kysely: { ...merge.kysely, onConflictExcludeFields: ['description'] },
+        } as any)
+        expect(await stored()).toEqual([
+          ['new a', 5, 'old a'],
+          ['new b', 5, 'old b'],
+        ])
+      })
+
+      it('inserts them when a conflict is ignored', async () => {
+        const created = await app.service('products').create(
+          [
+            { sku: 'C', name: 'c', price: 1 },
+            { sku: 'D', name: 'd', price: 1, description: 'new' },
+          ],
+          { kysely: { onConflictFields: ['sku'] } } as any,
+        )
+        expect(created.map((p) => p.description)).toEqual([null, 'new'])
+      })
+
+      it('keeps the stored value of a field set to undefined', async () => {
+        await app
+          .service('products')
+          .create(
+            { sku: 'A', name: 'new', price: 1, description: undefined } as any,
+            merge,
+          )
+        expect((await stored())[0]).toEqual(['new', 5, 'old a'])
+      })
+    })
+
     it('should throw error on duplicate without conflict handling', async () => {
       await app.service('products').create({
         sku: 'DUP-ERROR',

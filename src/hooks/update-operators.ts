@@ -1,4 +1,3 @@
-import { _ } from '@feathersjs/commons'
 import { BadRequest } from '@feathersjs/errors'
 import type { HookContext, NextFunction } from '@feathersjs/feathers'
 import type { DialectType } from '../declarations.js'
@@ -40,7 +39,7 @@ export const updateOperators =
   async (context: HookContext, next?: NextFunction): Promise<HookContext> => {
     const { method, data } = context
 
-    if (data && !Array.isArray(data) && _.isObject(data)) {
+    if (data && typeof data === 'object' && !Array.isArray(data)) {
       if (method === 'patch') {
         const service = context.service as unknown as KyselyUpdateService
         context.data = applyUpdateOperators(data as Record<string, any>, {

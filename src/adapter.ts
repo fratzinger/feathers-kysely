@@ -6,7 +6,6 @@ import type {
   Params,
   Query,
 } from '@feathersjs/feathers'
-import { _ } from '@feathersjs/commons'
 import type {
   PaginationOptions,
   AdapterQuery,
@@ -43,6 +42,7 @@ import {
   conflictKey,
   convertBooleansToNumbers,
   findDuplicateConflictKey,
+  findFieldMismatch,
   getAnnotatedDbType,
   getDatabaseDialect,
   NON_SQLITE_OPERATORS,
@@ -359,6 +359,7 @@ export class KyselyAdapter<
           return undefined
         }
       },
+      isFilter: (key) => key in (options.filters ?? {}),
     })
   }
 
@@ -850,16 +851,24 @@ export class KyselyAdapter<
         .map((field) => field as string)
     }
 
-    // Use all fields from data except id, conflict fields, and excluded fields
-    const dataKeys = isArray
-      ? Object.keys((data as Data[])[0] || {})
-      : Object.keys(data as Record<string, any>)
+    // Use all fields from data except id, conflict fields, and excluded fields.
+    // `_create` made sure that every item of a batch sets the same ones.
+    return this.getMergeFieldsOf(isArray ? (data as Data[])[0] : data, [
+      idField,
+      ...(onConflictFields as string[]),
+      ...(onConflictExcludeFields as string[]),
+    ])
+  }
 
-    return dataKeys.filter(
-      (key) =>
-        key !== idField &&
-        !onConflictFields.includes(key as any) &&
-        !onConflictExcludeFields.includes(key as any),
+  /**
+   * The fields an item sets, without `excluded`. An `undefined` value counts as
+   * not set: the insert writes the column's default for it, which a merge would
+   * copy over the stored value.
+   */
+  private getMergeFieldsOf(item: unknown, excluded: string[]): string[] {
+    const values = (item ?? {}) as Record<string, unknown>
+    return Object.keys(values).filter(
+      (key) => values[key] !== undefined && !excluded.includes(key),
     )
   }
 
@@ -912,6 +921,27 @@ export class KyselyAdapter<
           `Can not create items ${duplicate[0]} and ${duplicate[1]} in one call: they share the conflict key (${onConflictFields.join(', ')})`,
           { onConflictFields, items: duplicate },
         )
+      }
+
+      // The fields to merge are the statement's, not the row's: one that only
+      // some items set is either lost or overwritten with the column's default.
+      if (onConflictAction === 'merge' && onConflictMergeFields === undefined) {
+        const mismatch = findFieldMismatch(
+          (_data as Data[]).map((item) =>
+            this.getMergeFieldsOf(item, [
+              idField,
+              ...(onConflictFields as string[]),
+              ...(onConflictExcludeFields as string[]),
+            ]),
+          ),
+        )
+        if (mismatch) {
+          const { items, fields } = mismatch
+          throw new BadRequest(
+            `Can not merge items ${items[0]} and ${items[1]} in one call: only one of them sets ${fields.join(', ')}. Split the call, or name the fields to merge in onConflictMergeFields`,
+            { items, fields },
+          )
+        }
       }
     }
     // `returning: false` forces the no-return path, overriding onConflictReturning.
@@ -1327,7 +1357,7 @@ export class KyselyAdapter<
     const noReturn = this.wantsNoReturn(params)
 
     const data = this.convertValues(_data)
-    const setData = _.omit(data, idField)
+    const { [idField]: _id, ...setData } = (data ?? {}) as Record<string, any>
 
     if (Object.keys(setData).length === 0) {
       if (noReturn) {
@@ -1406,7 +1436,7 @@ export class KyselyAdapter<
       )
     }
 
-    const data = _.omit(_data, this.id)
+    const { [this.id]: _id, ...data } = (_data ?? {}) as Record<string, any>
 
     // Replacing a record nulls out every column absent from `data`, so we need
     // the full set of column names. When `properties` is configured (the same

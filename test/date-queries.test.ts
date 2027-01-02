@@ -241,4 +241,19 @@ describe(`date queries (${dialectName})`, () => {
       }
     })
   }
+
+  // A Date has no keys of its own, like `{}`, which is a no-op under `$not`.
+  it('$not takes a Date as a value, not as an empty condition', async () => {
+    const value = new Date(T)
+
+    if (dialectName === 'sqlite') {
+      await expect(find('tstz', '$not', value)).rejects.toThrow()
+      return
+    }
+
+    expect(await find('tstz', '$not', value)).toEqual(
+      await find('tstz', '$ne', value),
+    )
+    expect(await find('tstz', '$not', value)).toHaveLength(INSTANTS.length - 1)
+  })
 })

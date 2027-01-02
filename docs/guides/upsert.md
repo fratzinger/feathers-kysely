@@ -62,6 +62,15 @@ on every dialect: one statement can't write a row twice — PostgreSQL refuses a
 no value in a conflict field don't count, as `NULL` never conflicts in a unique
 index.
 
+### Same fields in every item of a merge
+
+One statement merges the same fields for every row, so the items of a `merge`
+batch have to set the same ones, or the call is rejected with a `BadRequest`
+before anything is written. Split such a batch, leave the field out with
+`onConflictExcludeFields`, or name the fields in `onConflictMergeFields`. A
+named field that an item doesn't set gets the column's default. A field set to
+`undefined` counts as not set.
+
 ### Controlling Merged Fields
 
 ```ts

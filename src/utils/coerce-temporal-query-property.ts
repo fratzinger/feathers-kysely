@@ -38,6 +38,10 @@ export function coerceTemporalQueryProperty(
     const out: Record<string, any> = {}
     for (const operator in queryProperty) {
       const value = queryProperty[operator]
+      if (operator === '$not') {
+        out[operator] = coerceTemporalQueryProperty(value, kind)
+        continue
+      }
       if (!TEMPORAL_OPERATORS.has(operator)) {
         out[operator] = value
         continue
@@ -66,6 +70,16 @@ if (import.meta.vitest) {
     it('coerces a bare Date value', () => {
       const d = new Date('2026-06-17T00:00:00.000Z')
       expect(coerceTemporalQueryProperty(d, 'date')).toBe('2026-06-17')
+    })
+
+    it('coerces the condition under $not', () => {
+      const d = new Date('2026-06-17T00:00:00.000Z')
+      expect(
+        coerceTemporalQueryProperty({ $not: { $gt: d } }, 'date'),
+      ).toEqual({ $not: { $gt: '2026-06-17' } })
+      expect(coerceTemporalQueryProperty({ $not: d }, 'date')).toEqual({
+        $not: '2026-06-17',
+      })
     })
 
     it('coerces the leaf values of temporal operators', () => {

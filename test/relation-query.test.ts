@@ -127,6 +127,36 @@ describe('RelationQuery', () => {
     )
   })
 
+  it('negates a condition on a related column, inside the semi-join', () => {
+    assert.match(
+      compileWhere({ 'assignment.title': { $not: 'a-1' } }),
+      /exists \(select 1 from "assignments" as "assignment" where \(.+ and \("assignment"\."title" = \?\) is not true\)\)/,
+    )
+  })
+
+  it('rejects a to-many filter without a condition', () => {
+    // dropped, what is left asks for any assignment at all
+    for (const condition of [
+      undefined,
+      null,
+      'x',
+      { $some: undefined },
+      { $none: undefined },
+      { $every: undefined },
+      // no keys, but no empty condition either
+      new Date(),
+      { $some: new Date() },
+      { $none: new Date() },
+      { $every: new Date() },
+    ]) {
+      assert.throws(
+        () => compileWhere({ 'assignment.categories': condition }),
+        { name: 'BadRequest', message: /needs a condition/ },
+        JSON.stringify(condition),
+      )
+    }
+  })
+
   it('rejects a chain whose next hop cannot be resolved', () => {
     // `assignment` resolves, but nothing knows the service it points at
     assert.throws(
